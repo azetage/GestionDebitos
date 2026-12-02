@@ -12,6 +12,7 @@ import PdfPrinter from 'pdfmake';
 import axios from "axios";
 import { PDFDocument } from "pdf-lib";
 import { differenceInCalendarISOWeekYearsWithOptions } from 'date-fns/fp';
+import { Console } from 'console';
 
 
 
@@ -266,56 +267,177 @@ const generarDebitos = async (codigo_debito, periodo, sigla)=>{
     // agregar elemntos de la consulta de operatorias a array datos
     datos.push(...datos2) 
 
-   datos.forEach(item => {
-    item.NRO_AGENTE = Number(item.NRO_AGENTE);
-    item.COD        = Number(item.COD);
-    item.COD_DEB    = Number(item.COD_DEB);
+//    datos.forEach(item => {
+//     item.NRO_AGENTE = Number(item.NRO_AGENTE);
+//     item.COD        = Number(item.COD);
+//     item.COD_DEB    = Number(item.COD_DEB);
 
-    item.CUIL       = item.CUIL ? Number(item.CUIL) : null;
-    item.DNI_DESC   = item.DNI_DESC ? Number(item.DNI_DESC) : null;
+//     item.CUIL       = item.CUIL ? Number(item.CUIL) : null;
+//     item.DNI_DESC   = item.DNI_DESC ? Number(item.DNI_DESC) : null;
 
-    const monto = parseFloat(item.MTO_CUO);
-    item.MTO_CUO = isNaN(monto) ? 0 : Number(monto.toFixed(2));
+//     const monto = parseFloat(item.MTO_CUO);
+//     item.MTO_CUO = isNaN(monto) ? 0 : Number(monto.toFixed(2));
+// });
+
+// const agentes = datos.map(d => d.NRO_AGENTE);
+
+// if (codigo_debito == 17) {
+// console.log ("·········································································")
+//   console.log ("CODIGO DEBITO 17 - CARGANDO CUIL DESDE DEBITOS_TOTAL")
+// const resultados = await db_debitos.query(
+//   `SELECT nro_agente, cuil
+//    FROM Debitos.dbo.DEBITOS_TOTAL
+//    WHERE TRY_CONVERT(BIGINT, nro_agente) IN (:agentes)
+//    AND cod_deb = :codigoDebito`,
+//   {
+//     replacements: { agentes, codigoDebito: codigo_debito },
+//     type: db_debitos.QueryTypes.SELECT
+//   }
+// );
+
+//    const mapaCuil = {};
+//    resultados.forEach(r => {
+//    mapaCuil[r.nro_agente] = r.cuil;
+//  });
+// datos = datos.map(item => ({
+//   ...item,
+//   CUIL: mapaCuil[item.NRO_AGENTE] || null
+// }));
+
+
+
+
+//   // await db_debitos.query( `EXEC dbo.CargarCuil`,
+//     //   {
+//     //     transaction: t,
+//     //     type: db_debitos.QueryTypes.SELECT
+//     //   }
+//     // );
+
+
+// }
+//     const sinagrupar= datos    
+//     const MontoTotalSinAgrupar= totalFonavi+totalPlanes+totalOperatoria2
+    
+//     console.log("-".repeat(68))
+//     console.log(" CANT REG SIN AGRUPAR    [" +datos.length+ "]     MONTO: " + MontoTotalSinAgrupar.toLocaleString('es-AR', {style: 'currency',currency: 'ARS',minimumFractionDigits: 2}) )   
+       
+// return {MontoTotalSinAgrupar,sinagrupar}
+const enteroONull = valor => {
+  if (valor == null || String(valor).trim() === '') return null;
+
+  const numero = Number(valor);
+  return Number.isSafeInteger(numero) ? numero : null;
+};
+
+const normalizarCuil = valor => {
+  const texto = String(valor ?? '').replace(/\s/g, '');
+
+  // Acepta 11 dígitos, con o sin guiones. Descarta ceros y vacíos.
+  if (!/^[1-9]\d-?\d{8}-?\d$/.test(texto)) return null;
+
+  return Number(texto.replace(/-/g, ''));
+};
+
+const esJudiciales = Number(codigo_debito) === 17;
+
+for (const item of datos) {
+  item.NRO_AGENTE = enteroONull(item.NRO_AGENTE);
+  item.COD        = Number(item.COD);
+  item.COD_DEB    = Number(item.COD_DEB);
+  item.DNI_DESC   = enteroONull(item.DNI_DESC);
+  item.CUIL       = esJudiciales
+    ? normalizarCuil(item.CUIL)
+    : enteroONull(item.CUIL);
+
+  const monto = parseFloat(item.MTO_CUO);
+  item.MTO_CUO = Number.isFinite(monto) ? Number(monto.toFixed(2)) : 0;
+}
+
+if (esJudiciales) {
+  const agentes = [...new Set(
+    datos
+      .map(item => item.NRO_AGENTE)
+      .filter(agente => agente !== null)
+  )];
+
+  const cuilesPorAgente = new Map();
+
+  if (agentes.length > 0) {
+    const [filas] = await db_debitos.query(
+      `SELECT DISTINCT
+          TRY_CONVERT(BIGINT, d.nro_agente) AS agente,
+          d.cuil AS cuil
+       FROM Debitos.dbo.DEBITOS_TOTAL AS d
+       WHERE d.cod_deb = :codigoDebito
+         AND TRY_CONVERT(BIGINT, d.nro_agente) IN (:agentes)`,
+      {
+        replacements: { codigoDebito: 17, agentes }
+      }
+    );
+
+    for (const fila of filas) {
+      const agente = Number(fila.agente);
+
+      // Un conjunto vacío indica que el agente existe en la tabla.
+      if (!cuilesPorAgente.has(agente)) {
+        cuilesPorAgente.set(agente, new Set());
+      }
+
+      const cuil = normalizarCuil(fila.cuil);
+      if (cuil !== null) {
+        cuilesPorAgente.get(agente).add(cuil);
+      }
+    }
+  }
+
+  const resumen = {
+    desdeTabla: 0,
+    desdeOrigen: 0,
+    sinCoincidencia: 0,
+    sinCuilEnTabla: 0,
+    conConflicto: 0
+  };
+
+  for (const item of datos) {
+    const cuiles = cuilesPorAgente.get(item.NRO_AGENTE);
+
+    if (cuiles?.size === 1) {
+      [item.CUIL] = cuiles;
+      resumen.desdeTabla++;
+    } else if (cuiles && cuiles.size > 1) {
+      // El agente tiene dos o más CUIL distintos en DEBITOS_TOTAL.
+      item.CUIL = null;
+      resumen.conConflicto++;
+    } else if (item.CUIL !== null) {
+      // La tabla no aportó un CUIL. Se conserva el que ya traía el registro.
+      resumen.desdeOrigen++;
+    } else if (cuiles) {
+      resumen.sinCuilEnTabla++;
+    } else {
+      resumen.sinCoincidencia++;
+    }
+  }
+
+  console.log('Cruce de CUIL de Judiciales (cantidad de registros)');
+  console.table([resumen]);
+}
+
+const sinagrupar = datos;
+const MontoTotalSinAgrupar = totalFonavi + totalPlanes + totalOperatoria2;
+
+const montoFormateado = MontoTotalSinAgrupar.toLocaleString('es-AR', {
+  style: 'currency',
+  currency: 'ARS',
+  minimumFractionDigits: 2
 });
 
-const agentes = datos.map(d => d.NRO_AGENTE);
-//WHERE TRY_CONVERT(BIGINT, nro_agente) IN (:agentes)
-
-
-// `SELECT nro_agente, cuil
-//    FROM Debitos.dbo.DEBITOS_TOTAL
-//    WHERE CAST(nro_agente AS BIGINT) IN (:agentes)
-//    AND cod_deb = :codigoDebito`,
-  
-
-const resultados = await db_debitos.query(
-  `SELECT nro_agente, cuil
-   FROM Debitos.dbo.DEBITOS_TOTAL
-   WHERE TRY_CONVERT(BIGINT, nro_agente) IN (:agentes)
-   AND cod_deb = :codigoDebito`,
-  {
-    replacements: { agentes, codigoDebito: codigo_debito },
-    type: db_debitos.QueryTypes.SELECT
-  }
+console.log('-'.repeat(68));
+console.log(
+  `CANT REG SIN AGRUPAR [${sinagrupar.length}] MONTO: ${montoFormateado}`
 );
 
-   const mapaCuil = {};
-   resultados.forEach(r => {
-   mapaCuil[r.nro_agente] = r.cuil;
- });
-datos = datos.map(item => ({
-  ...item,
-  CUIL: mapaCuil[item.NRO_AGENTE] || null
-}));
-
-    const sinagrupar= datos    
-    const MontoTotalSinAgrupar= totalFonavi+totalPlanes+totalOperatoria2
-    
-    console.log("-".repeat(68))
-    console.log(" CANT REG SIN AGRUPAR    [" +datos.length+ "]     MONTO: " + MontoTotalSinAgrupar.toLocaleString('es-AR', {style: 'currency',currency: 'ARS',minimumFractionDigits: 2}) )   
-       
-return {MontoTotalSinAgrupar,sinagrupar}
-
+return { MontoTotalSinAgrupar, sinagrupar };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -435,7 +557,7 @@ const consultarDebitos = async (req,res)=>{
             Organismos: await ConsultarOrganismos(),
             Reg_SinAgrup: sinagrupar.length,
             total_SinAgrup: MontoTotalSinAgrupar.toLocaleString('es-AR', {style: 'currency',currency: 'ARS',minimumFractionDigits: 2}),
-            Total_Agrup: ([11,34,37].includes(codigo)? montoConGastos: MontoTotalSinAgrupar).toLocaleString('es-AR', {style: 'currency',currency: 'ARS',minimumFractionDigits: 2}),
+            Total_Agrup: ([11,34,37,51].includes(codigo)? montoConGastos: MontoTotalSinAgrupar).toLocaleString('es-AR', {style: 'currency',currency: 'ARS',minimumFractionDigits: 2}),
             Reg_Agrup:   datos.length,
             tablaAux :  grabados
             
@@ -461,7 +583,7 @@ const consultarDebitos = async (req,res)=>{
 
 
 const generarExcel = async (req, res) => {
-    console.log("DATOS DE ENTRADA : codigo debito "+ codigo_debito+" periodo :" +periodo + typeof periodo)
+    console.log("DATOS DE ENTRADA : codigo debito "+ codigo_debito+" periodo :" +periodo+ "//" + typeof periodo)
 
     const [anio, mes] = periodo.split("-").map(Number);
 
@@ -596,7 +718,7 @@ async function generarExcelFormateado (req,res,cod_deb,fecha){
         //crear columnas de la hoja1
         worksheet.columns = [
             { header: 'CODIGO',         key: 'CODAUX',   width: 10,  style: {   numFmt: '0',alignment: { horizontal: 'center' } }  },
-            { header: 'DOCUMENTO',      key: 'DNI_DESC', width: 15,  style: {   numFmt: '0',alignment: { horizontal: 'center',} }  },
+            { header: 'DOCUMENTO',      key: 'NRO_AGENTE', width: 15,  style: {   numFmt: '0',alignment: { horizontal: 'center',} }  },
             { header: 'SEXO',           key: 'SEXO',     width: 10,  style: {   alignment: { horizontal: 'center' } }  },
             { header: 'FECHA',          key: 'FECHA',    width: 15,  style: {   numFmt: 'mm/yyyy', alignment: { horizontal: 'center' } } },
             { header: 'IMPORTE',        key: 'MTO_CUO',  width: 15,  style: {   numFmt: '0.00', alignment: { horizontal: 'right' } } },  
@@ -604,7 +726,7 @@ async function generarExcelFormateado (req,res,cod_deb,fecha){
             { header: 'NUMERO CUOTA',   key: 'CUOTA',    width: 15,  style: {   numFmt: '0',alignment: { horizontal: 'center' } }  },
         ];
         // agregar filas con CODIGO fijo en 257
-      datos.sort((a, b) => Number(a.DNI_DESC) - Number(b.DNI_DESC));  
+      datos.sort((a, b) => Number(a.NRO_AGENTE) - Number(b.NRO_AGENTE));  
       datos.forEach(item => {
         const fecha = new Date(item.FECHA);
         
@@ -612,7 +734,7 @@ async function generarExcelFormateado (req,res,cod_deb,fecha){
 
         worksheet.addRow({
             CODAUX: codigoAuxiliar,
-            DNI_DESC: Number(item.DNI_DESC),
+            NRO_AGENTE: Number(item.NRO_AGENTE),  
             SEXO: " * ",
             FECHA: periodo,
             MTO_CUO: item.MTO_CUO,
@@ -959,7 +1081,7 @@ async function generarDbf(req, res,cod_deb,fecha) {
 
 async function generartxt(req, res,cod_deb,fecha) {
   try {
-    if (['48','34','37','11','25',].includes(cod_deb)) {
+    if (['48','34','37','11','25','51'].includes(cod_deb)) {
     let Aux = await DebitosTotalesAux.findAll({where:{COD_DEB: cod_deb,FECHA: fecha },raw:true})
     let {datosAgrupados :datos, MontoTotalAgrupados: monto} = agruparPorNroAgente(Aux)
     const   { datosConGastos, montoConGastos } = gastoAdministrativo(datos);
@@ -1927,19 +2049,27 @@ const GenerarEnvios = (req, res ) => {
     console.log("COD_DEB:", datos[0].COD_DEB);
     console.log("Tipo:", typeof datos[0].COD_DEB);
 
-    if (!datos.length) return [];
-    const codDeb = Number(datos[0].COD_DEB)
+  if (!datos.length) return [];
+  
+  const codDeb = Number(datos[0].COD_DEB);
 
-    let adicional = 0;
+  const datosConGastos = datos.map(x => {
+      const monto = Number(x.MTO_CUO) || 0;
+      let adicional = 0;
 
- if ([11, 48].includes(codDeb)) adicional = 500;
-else if ([34, 37].includes(codDeb)) adicional = 1;
+      if ([11, 48].includes(codDeb)) adicional = 500;
 
-    const datosConGastos = datos.map(x => ({
+      else if ([34, 37].includes(codDeb)) adicional = 1;
+
+      else if ([51].includes(codDeb)) adicional = monto * 0.064395955;
+        const montoFinal = monto + adicional;
+
+   // console.log(
+     return {
         ...x,
-        MTO_CUO: x.MTO_CUO + adicional
-    }));
-
+        MTO_CUO: montoFinal,
+      };
+    });
     const montoConGastos = datosConGastos.reduce(
         (acc, x) => acc + x.MTO_CUO,
         0
