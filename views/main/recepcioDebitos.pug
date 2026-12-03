@@ -75,6 +75,7 @@ block contenido
                                     th.border.border-slate-300.px-4.sticky.top-0.z-10.bg-gray-200 CANTIDAD DE REGISTROS
                                     th.border.border-slate-300.px-4.sticky.top-0.z-10.bg-gray-200 MONTO
                                     th.border.border-slate-300.px-4.sticky.top-0.z-10.bg-gray-200 ACCION
+                                    th.border.border-slate-300.px-4.sticky.top-0.z-10.bg-gray-200 ACCION
                                 
                                 tbody
                                     each item, i in (tablaAux || [])
@@ -95,6 +96,13 @@ block contenido
                                                     data-periodo= item.PERIODO
 
                                                 ) Ejecutar
+                                            td.italic.border.border-slate-300.px-4
+                                                button.btn-accionReimprimir(
+                                                    class="shadow-lg shadow-sky-500/50 w-full text-white font-semibold py-3 shadow-md cursor-pointer rounded-sm bg-sky-500 hover:bg-sky-700 focus:outline-2 focus:outline-offset-2 focus:outline-sky-500 active:bg-sky-700"
+                                                    data-id= item.COD_DEB
+                                                    data-periodo= item.PERIODO
+
+                                                ) Reimpresion
                                                         
 
     div(name= 'COINCIDENCIAS')            
@@ -120,7 +128,80 @@ block contenido
 
 
     script.
+            ////////////////////////////BOTON REIMPRIMIR DEBITO//////////////////////////
+            $(document).on('click', '.btn-accionReimprimir', function () {
 
+            // Estas variables deben estar definidas antes de ejecutar el botón.
+            const cod_deb = $(this).data('id');
+            const periodo = $(this).data('periodo');
+
+            console.log('Código de débito:', cod_deb);
+            console.log('Período:', periodo);
+
+            $.ajax({
+                url: '/main/index/ReporteDebitos',
+                method: 'POST',
+                contentType: 'application/json',
+
+                data: JSON.stringify({
+                    cod_deb: cod_deb,
+                    periodo: periodo
+                }),
+
+                xhrFields: {
+                    responseType: 'blob'
+                },
+
+                success: function (data) {
+                    const blob = new Blob([data], {
+                        type: 'application/pdf'
+                    });
+
+                    const pdfUrl = window.URL.createObjectURL(blob);
+
+                    const ventana = window.open(pdfUrl, '_blank');
+
+                    if (!ventana) {
+                        alert(
+                            'El navegador bloqueó la ventana del reporte. ' +
+                            'Permití las ventanas emergentes e intentá nuevamente.'
+                        );
+                    }
+                },
+
+                error: function (xhr) {
+                    console.error('Error al generar el reporte:', xhr);
+
+                    // Como la respuesta se recibe como Blob,
+                    // la leemos como texto para ver el error del servidor.
+                    if (xhr.response instanceof Blob) {
+                        xhr.response.text()
+                            .then(function (mensaje) {
+                                console.error('Respuesta del servidor:', mensaje);
+                            })
+                            .catch(function (error) {
+                                    console.error('No se pudo leer la respuesta:', error);
+                            });
+                    }
+
+                    alert(
+                        'No se pudo generar el reporte de débitos. ' +
+                        'Revisá la consola para ver el detalle del error.'
+                    );
+                    }
+                });
+            });
+
+
+
+
+
+
+
+
+
+
+            //////////////////////////BOTON EJECUTAR DEBITO//////////////////////////
             $(document).on('click', '.btn-accion', function () {
 
             const cod_deb = $(this).data('id');
