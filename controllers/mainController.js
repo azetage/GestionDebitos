@@ -933,12 +933,12 @@ async function generarExcelFormateado (req,res,cod_deb,fecha){
     });
     }
     //guardar archivo
-    const ruta = path.join(obtenerRutaDescargas(),`Debitos ${Globalsigla}.xls`)
+    const ruta = path.join(obtenerRutaDescargas(),`Debitos ${Globalsigla}.xlsx`)
     await workbook.xlsx.writeFile(ruta);
     console.log(`excel generado: ${ruta}`)
     
     //generar archivo descargable en el Navegador web
-    res.download(ruta, `Envios_CodigoDebito ${cod_deb}_${fecha} .xls`,
+    res.download(ruta, `Envios_CodigoDebito ${cod_deb}_${fecha} .xlsx`,
         (err) => {
                 if (err) {
                     console.error('Error al descargar el archivo:', err);
