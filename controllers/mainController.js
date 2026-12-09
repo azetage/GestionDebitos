@@ -749,9 +749,13 @@ async function generarExcelFormateado (req,res,cod_deb,fecha){
 
      if(['7','55'].includes(cod_deb)){
        let label=""
-       const fecha = new Date(datos[0].FECHA);
-        const periodo = (fecha.getMonth() + 2) + '/' + fecha.getFullYear();
-      if(['7'].includes(cod_deb)){
+       const fecha = new Date(datos[0].FECHA).toISOString().split('T')[0];
+       const periodo = (fecha.getMonth() + 1) + '/' + fecha.getFullYear();
+      
+
+       console.log("PERIODO: "+periodo + '//////////' +fecha)
+
+        if(['7'].includes(cod_deb)){
           label= "Mun. Capital"
       }else if (['55'].includes(cod_deb)){
           label= "Camara Senadores"
@@ -1029,25 +1033,28 @@ async function generarDbf(req, res,cod_deb,fecha) {
       }
 
       // Mapear datos correctamente
-      const registros = datos.map(d => {
-        const fecha = d.FECHA ? new Date(d.FECHA) : null;
+const registros = datos.map(d => {
+  const fecha = d.FECHA
+    ? new Date(d.FECHA).toISOString().split('T')[0]
+    : null;
 
-        return {
-          NRO_AGENTE: String(d.NRO_AGENTE ?? ""),
-          CUIL:       String(d.CUIL ?? ""),
-          NOMBRE:     String(d.APEYNOM ?? ""),
+  console.log('FECHA MAPEO:', fecha);
 
-          DESCUENTO:  Number(d.MTO_CUO) || 0,
-          DESCONTADO: null,
-          DISPONIBLE: null,
+  return {
+    NRO_AGENTE: String(d.NRO_AGENTE ?? ''),
+    CUIL:       String(d.CUIL ?? ''),
+    NOMBRE:     String(d.APEYNOM ?? ''),
 
-          CODIGO:     257,
+    DESCUENTO:  Number(d.MTO_CUO) || 0,
+    DESCONTADO: null,
+    DISPONIBLE: null,
 
-          MES:  fecha ? fecha.getMonth() + 2 : 0,
-          ANIO: fecha ? fecha.getFullYear() : 0,
+    CODIGO: 257,
 
-        };
-      });
+    MES:  fecha ? Number(fecha.substring(5, 7)) : 0,
+    ANIO: fecha ? Number(fecha.substring(0, 4)) : 0
+  };
+});
 
       // Insertar registros
       await dbf.appendRecords(registros);
