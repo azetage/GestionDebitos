@@ -518,7 +518,7 @@ async function compararDebitos(req, res) {
         monto_envio: montoEnvio,
         monto_recepcion: montoRecepcion,
         coincide: recepcion
-          ? montoEnvio < montoRecepcion
+          ? montoEnvio <= montoRecepcion
           : false,
         existe_en_recepcion: !!recepcion
       };
