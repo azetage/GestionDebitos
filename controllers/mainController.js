@@ -1165,7 +1165,7 @@ async function generartxt(req, res,cod_deb,fecha) {
         filas.push(
             ...datos.map(obj => {
               let cuenta="CA"
-              if( obj.NRO_AGENTE=== 1150050915 ){cuenta="CC"}
+              if( obj.NRO_AGENTE=== "1150050915" ){cuenta="CC"}
                 const valoresOrdenados = orden.map(k => {
                 if (k === "SUCURSAL") {
                     return String(obj[k] ?? "").padStart(4, "0") + cuenta
